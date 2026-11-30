@@ -255,12 +255,49 @@ def pick_best_url(text: str, fallback: str | None = None) -> str | None:
     return fb or None
 
 
+def _parse_text_deadline(text: str, today: _dt.date | None = None) -> str | None:
+    """'11/30~12/11 · 400명' 같은 텍스트에서 마감일을 YYYY-MM-DD로 추출한다."""
+    if not text:
+        return None
+    m_iso = re.findall(r"(20\d{2})[-./](\d{1,2})[-./](\d{1,2})", text)
+    if m_iso:
+        y, mo, da = map(int, m_iso[-1])
+        try:
+            return _dt.date(y, mo, da).isoformat()
+        except ValueError:
+            pass
+    m_md = re.findall(r"(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)", text)
+    if m_md:
+        today = today or _dt.date.today()
+        mo, da = map(int, m_md[-1])
+        y = today.year + (1 if mo < today.month - 6 else 0)
+        try:
+            return _dt.date(y, mo, da).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def _title_prop_value(page: dict) -> str:
+    props = page.get("properties") or {}
+    t = prop_text(page, TITLE_PROP)
+    if t:
+        return t
+    t2 = prop_text(page, "이벤트명")
+    if t2:
+        return t2
+    for name, p in props.items():
+        if (p or {}).get("type") == "title":
+            return prop_text(page, name)
+    return ""
+
+
 def parse_row(page: dict, column: str = DEFAULT_COLUMN, today: _dt.date | None = None) -> dict:
     props = page.get("properties") or {}
-    title = prop_text(page, TITLE_PROP)
+    title = _title_prop_value(page)
     link = clean_url(prop_text(page, LINK_PROP))
-    mechanism = prop_text(page, MECHANISM_PROP)
-    deadline = prop_date(page, DEADLINE_PROP)
+    mechanism = prop_text(page, MECHANISM_PROP) or prop_text(page, "메모")
+    deadline = prop_date(page, DEADLINE_PROP) or _parse_text_deadline(prop_text(page, "마감일·모집현황"), today)
     days, label = dday_info(deadline, today)
 
     checked = {}
@@ -302,9 +339,13 @@ def sort_rows(rows: list[dict]) -> list[dict]:
 
 
 def build_query_payload(column: str = DEFAULT_COLUMN, page_size: int = 100,
-                        only_pending: bool = True) -> dict:
+                        only_pending: bool = True, has_deadline_prop: bool = True) -> dict:
+    if has_deadline_prop:
+        sorts = [{"property": DEADLINE_PROP, "direction": "ascending"}]
+    else:
+        sorts = [{"timestamp": "created_time", "direction": "descending"}]
     payload = {
-        "sorts": [{"property": DEADLINE_PROP, "direction": "ascending"}],
+        "sorts": sorts,
         "page_size": min(int(page_size or 100), 100),
     }
     if only_pending:
@@ -338,6 +379,7 @@ class NotionClient:
         self.column = column or DEFAULT_COLUMN
         self.timeout = timeout
         self._opener = opener or urllib.request.urlopen
+        self._has_deadline_prop = True
 
     @property
     def headers(self) -> dict:
@@ -388,8 +430,23 @@ class NotionClient:
                 raise NotionError(f"노션 서버에 연결하지 못했습니다: {getattr(e, 'reason', e)}") from None
         raise NotionError(f"노션 요청에 실패했습니다: {last_err}")
 
+    def discover_db(self) -> str | None:
+        """토큰에 연결된 첫 번째 데이터베이스 ID를 찾는다."""
+        try:
+            res = self._request("POST", "search", {"filter": {"property": "object", "value": "database"}, "page_size": 10})
+        except NotionError:
+            return None
+        for item in res.get("results") or []:
+            if item.get("object") == "database" and item.get("id"):
+                return normalize_db_id(item["id"])
+        return None
+
     def get_db(self) -> dict:
-        return self._request("GET", f"databases/{self.db_id}")
+        db = self._request("GET", f"databases/{self.db_id}")
+        props = db.get("properties") or {}
+        if props:
+            self._has_deadline_prop = (props.get(DEADLINE_PROP) or {}).get("type") == "date"
+        return db
 
     def db_title(self) -> str:
         db = self.get_db()
@@ -410,10 +467,11 @@ class NotionClient:
     def query_rows(self, column: str | None = None, only_pending: bool = True,
                    max_pages: int = 10) -> list[dict]:
         column = column or self.column
+        has_deadline = self._has_deadline_prop
         rows: list[dict] = []
         cursor = None
         for _ in range(max_pages):
-            payload = build_query_payload(column, only_pending=only_pending)
+            payload = build_query_payload(column, only_pending=only_pending, has_deadline_prop=has_deadline)
             if cursor:
                 payload["start_cursor"] = cursor
             res = self._request("POST", f"databases/{self.db_id}/query", payload)
@@ -447,9 +505,22 @@ class NotionClient:
 
     def verify(self) -> dict:
         """연결 확인: DB 제목과 담당자 열 목록을 돌려준다."""
-        db = self.get_db()
+        try:
+            db = self.get_db()
+        except NotionError as e:
+            if "찾을 수 없습니다" in str(e):
+                found = self.discover_db()
+                if found and found != self.db_id:
+                    self.db_id = found
+                    db = self.get_db()
+                else:
+                    raise
+            else:
+                raise
         cols = [name for name, p in (db.get("properties") or {}).items()
                 if (p or {}).get("type") == "checkbox"]
+        if not cols:
+            raise NotionError("이 노션 DB에 체크박스(완료 여부) 열이 없습니다.")
         if self.column not in cols:
-            raise NotionError(f"'{self.column}' 열을 찾지 못했습니다. 담당자 열을 다시 선택해 주세요.")
-        return {"title": _plain(db.get("title")), "columns": cols, "column": self.column}
+            self.column = DEFAULT_COLUMN if DEFAULT_COLUMN in cols else cols[0]
+        return {"title": _plain(db.get("title")), "columns": cols, "column": self.column, "db_id": self.db_id}

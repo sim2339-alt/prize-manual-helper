@@ -418,7 +418,7 @@ class App:
             raise ApiError(str(e), 400) from None
         except ValueError as e:
             raise ApiError(str(e), 400) from None
-        nc.save_secret(token, db_id, info["column"], self.secret_path)
+        nc.save_secret(token, info.get("db_id") or db_id, info["column"], self.secret_path)
         self._known_columns = list(info["columns"])
         self._db_title = info["title"]
         doc = self.profiles_doc()
