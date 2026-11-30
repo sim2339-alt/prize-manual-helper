@@ -981,6 +981,14 @@ JS_SHORTCUT = r"""
   function onKey(e) {
     if (e.isTrusted === false) return;
     if (e.key === 'Escape') { cancelNextAuto(false); return; }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'Enter' || e.key.toLowerCase() === 'n')) {
+      e.preventDefault();
+      cancelNextAuto(true);
+      const b = findNextButton();
+      if (b) { showTip('[다음] 이동!', 700); b.click(); }
+      else showTip('화면에 [다음] 버튼이 없습니다.', 1000);
+      return;
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       const k = (e.key || '').toLowerCase();
       if (k === 'f') {

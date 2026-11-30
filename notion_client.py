@@ -540,24 +540,31 @@ class NotionClient:
                 if p.scheme not in ("http", "https") or not p.netloc:
                     raise NotionError("http:// 또는 https:// 로 시작하는 올바른 주소를 입력해 주세요.")
             props[LINK_PROP] = {"url": clean or None}
-        if deadline is not None:
-            d = (deadline or "").strip()
-            if d and not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
-                raise NotionError("마감일은 YYYY-MM-DD 형식(예: 2026-12-05)으로 입력해 주세요.")
-            props[self.deadline_prop] = {"date": {"start": d} if d else None}
-        if mechanism is not None:
-            m = (mechanism or "").strip()
-            if self.mode == "simple":
-                props[self.memo_prop] = {"rich_text": [{"text": {"content": m[:1900]}}] if m else []}
-            else:
-                props[MECH_PROP] = {"rich_text": [{"text": {"content": m[:1900]}}] if m else []}
         if not props:
             raise NotionError("수정할 내용이 없습니다.")
+        if deadline is not None or mechanism is not None:
+            db = self._request("GET", f"databases/{self.db_id}")
+            db_props = db.get("properties") or {}
+            if deadline is not None:
+                d = (deadline or "").strip()
+                if d and not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+                    raise NotionError("마감일은 YYYY-MM-DD 형식(예: 2026-12-05)으로 입력해 주세요.")
+                dcol = DEADLINE_PROP if DEADLINE_PROP in db_props else (
+                    "마감일·모집현황" if "마감일·모집현황" in db_props else None)
+                if dcol:
+                    if (db_props[dcol].get("type") == "date"):
+                        props[dcol] = {"date": {"start": d} if d else None}
+                    else:
+                        props[dcol] = {"rich_text": [{"text": {"content": d}}] if d else []}
+            if mechanism is not None:
+                m = (mechanism or "").strip()
+                mcol = MECH_PROP if MECH_PROP in db_props else ("메모" if "메모" in db_props else None)
+                if mcol:
+                    props[mcol] = {"rich_text": [{"text": {"content": m[:1900]}}] if m else []}
         res = self._request("PATCH", f"pages/{page_id}", {"properties": props})
         p = res.get("properties") or {}
         return {
             "link": ((p.get(LINK_PROP) or {}).get("url") or ""),
-            "deadline": (((p.get(self.deadline_prop) or {}).get("date") or {}).get("start") or ""),
         }
 
     def verify(self) -> dict:
