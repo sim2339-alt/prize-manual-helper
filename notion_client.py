@@ -174,29 +174,40 @@ def clean_url(url: str) -> str:
     return (url or "").strip().rstrip(_URL_TAIL)
 
 
-def detect_platform(url: str = "", title: str = "", mechanism: str = "") -> str:
-    """참여 링크·제목을 바탕으로 플랫폼을 구분한다."""
-    u = (url or "").lower()
+def _platforms_in_url(u: str) -> list[str]:
+    u = (u or "").lower()
+    out = []
     if any(h in u for h in ("form.naver.com", "naver.me", "cafe.naver.com", "blog.naver.com", "naver.com")):
-        return "네이버"
+        out.append("네이버")
     if any(h in u for h in ("instagram.com", "instagr.am")):
-        return "인스타"
+        out.append("인스타")
     if any(h in u for h in ("kakao.com", "pf.kakao.com", "open.kakao.com", "kakaocorp")):
-        return "카카오톡"
+        out.append("카카오톡")
     if any(h in u for h in ("docs.google.com/forms", "forms.gle")):
-        return "구글폼"
-    if u.startswith("http"):
-        return "외부폼"
+        out.append("구글폼")
+    return out
+
+
+def detect_platforms(urls: list[str] | None = None, link: str = "",
+                     title: str = "", mechanism: str = "") -> list[str]:
+    """참여 링크·메커니즘·제목에 등장하는 플랫폼 목록을 순서대로 돌려준다."""
+    found: list[str] = []
+    for u in list(urls or []) + ([link] if link else []):
+        for p in _platforms_in_url(u):
+            if p not in found:
+                found.append(p)
     text = f"{title or ''}\n{mechanism or ''}"
-    if "네이버폼" in text or "네이버 폼" in text or "카페" in text:
-        return "네이버"
-    if "인스타" in text:
-        return "인스타"
-    if "카카오" in text:
-        return "카카오톡"
-    if "구글폼" in text or "구글 폼" in text:
-        return "구글폼"
-    return "외부폼"
+    for kw, p in (("네이버폼", "네이버"), ("네이버 폼", "네이버"), ("인스타", "인스타"),
+                  ("카카오", "카카오톡"), ("구글폼", "구글폼"), ("구글 폼", "구글폼")):
+        if kw in text and p not in found:
+            found.append(p)
+    if not found:
+        found.append("외부폼")
+    return found
+
+
+def detect_platform(url: str = "", title: str = "", mechanism: str = "") -> str:
+    return detect_platforms([url] if url else [], url, title, mechanism)[0]
 
 
 def extract_urls(text: str) -> list[str]:
@@ -226,11 +237,11 @@ def score_url(url: str) -> int:
         ("event", 15),
         ("vote", 15),
         ("poll", 15),
+        ("instagram.com", 14),
+        ("youtube.com", 12),
         ("naver.me", 15),
         ("cafe.naver.com", 10),
-        ("instagram.com", 8),
-        ("youtube.com", 8),
-        ("blog.naver.com", 6),
+        ("blog.naver.com", 8),
         ("notion.so", -40),
         ("notion.site", -30),
     ):
@@ -307,7 +318,8 @@ def parse_row(page: dict, column: str = DEFAULT_COLUMN, today: _dt.date | None =
 
     urls = extract_urls(mechanism)
     best = pick_best_url(mechanism, link) or link or None
-    platform = detect_platform(best or link or "", title, mechanism)
+    platforms = detect_platforms(urls, link, title, mechanism)
+    platform = platforms[0]
     return {
         "id": page.get("id"),
         "title": title or "(제목 없음)",
@@ -321,6 +333,7 @@ def parse_row(page: dict, column: str = DEFAULT_COLUMN, today: _dt.date | None =
         "found_by": prop_text(page, FOUND_BY_PROP),
         "tags": build_tags(title, mechanism),
         "platform": platform,
+        "platforms": platforms,
         "urls": urls,
         "best_url": best,
         "checked": checked,

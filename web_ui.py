@@ -404,13 +404,19 @@ class App:
     # ---- 노션 ------------------------------------------------------------
     def save_notion(self, body: dict) -> dict:
         token = _clean(body.get("token", ""))
+        prev_secret = self.secret()
+        token_changed = bool(token and token != prev_secret.get("token", ""))
         if not token:
-            secret = self.secret()
-            token = secret.get("token", "")
+            token = prev_secret.get("token", "")
             if not token:
                 raise ApiError("노션 API 토큰을 입력해 주세요.")
-        db_id = _clean(body.get("db_id") or nc.DEFAULT_DB_ID)
-        column = _clean(body.get("column") or "") or self.active_column() or nc.DEFAULT_COLUMN
+        if body.get("db_id"):
+            db_id = _clean(body.get("db_id"))
+        elif token_changed:
+            db_id = nc.DEFAULT_DB_ID
+        else:
+            db_id = _clean(prev_secret.get("db_id") or nc.DEFAULT_DB_ID)
+        column = _clean(body.get("column") or "") or ("" if token_changed else self.active_column()) or nc.DEFAULT_COLUMN
         try:
             client = self._notion_factory({"token": token, "db_id": db_id, "column": column})
             info = client.verify()

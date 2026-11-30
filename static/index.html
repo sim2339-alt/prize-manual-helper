@@ -578,8 +578,12 @@ function filtered() {
     if (FILTER === "ai" && !(r.tags || []).includes("AI금지")) return false;
     if (FILTER === "hold" && !(r.tags || []).includes("보류")) return false;
     if (FILTER === "login" && !(r.tags || []).includes("로그인")) return false;
-    if (FILTER.startsWith("plat:") && (r.platform || "외부폼") !== FILTER.slice(5)) return false;
-    if (q && !((r.title || "") + " " + (r.mechanism || "") + " " + (r.platform || "")).toLowerCase().includes(q)) return false;
+    if (FILTER.startsWith("plat:")) {
+      const target = FILTER.slice(5);
+      const list = (r.platforms && r.platforms.length) ? r.platforms : [r.platform || "외부폼"];
+      if (!list.includes(target)) return false;
+    }
+    if (q && !((r.title || "") + " " + (r.mechanism || "") + " " + ((r.platforms || []).join(" ") || r.platform || "")).toLowerCase().includes(q)) return false;
     return true;
   });
 }
@@ -593,8 +597,8 @@ function renderRows() {
     return;
   }
   tbody.innerHTML = rows.map((r) => {
-    const plat = r.platform || "외부폼";
-    const platBadge = `<span class="plat ${esc(plat)}">${esc(plat)}</span>`;
+    const plats = (r.platforms && r.platforms.length) ? r.platforms : [r.platform || "외부폼"];
+    const platBadge = plats.map((p) => `<span class="plat ${esc(p)}">${esc(p)}</span>`).join("");
     const tags = (r.tags || []).map((t) => `<span class="tag ${esc(t)}">${esc(t)}</span>`).join("");
     const host = hostOf(r.best_url || r.link || "");
     const done = !!r.checked_self;
