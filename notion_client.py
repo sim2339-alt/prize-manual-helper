@@ -518,6 +518,12 @@ class NotionClient:
             raise NotionError("노션에 체크 상태가 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요.")
         return actual
 
+    def archive_page(self, page_id: str) -> bool:
+        if not page_id:
+            raise NotionError("행 ID가 없습니다.")
+        res = self._request("PATCH", f"pages/{page_id}", {"archived": True})
+        return bool(res.get("archived", True))
+
     def set_link(self, page_id: str, url: str) -> str:
         if not page_id:
             raise NotionError("행 ID가 없습니다.")

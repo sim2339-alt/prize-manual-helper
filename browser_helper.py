@@ -860,6 +860,56 @@ JS_SHORTCUT = r"""
       else el.click();
     } catch (e) { try { el.click(); } catch (e2) {} }
   }
+  let nextTimer = null;
+  function cancelNextAuto(silent) {
+    if (nextTimer) { clearInterval(nextTimer); nextTimer = null; if (!silent) showTip('다음 이동을 취소했습니다.', 1000); }
+  }
+  function findNextButton() {
+    const btns = Array.from(document.querySelectorAll('button,input[type=button],input[type=submit],a[role=button]'));
+    return btns.find(function (b) {
+      if (b.disabled || !visible(b)) return false;
+      const t = (b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 20) return false;
+      if (/(제출|완료|응모|신청|보내기|저장|종료|닫기|취소|로그인)/.test(t)) return false;
+      return /^(다음|다음\s*페이지|다음으로|시작하기|next)(\s*[>›»])?$/i.test(t);
+    }) || null;
+  }
+  function hasEmptyTextInputs() {
+    const ins = Array.from(document.querySelectorAll('input,textarea'));
+    return ins.some(function (el) {
+      if (el.disabled || el.readOnly || !visible(el)) return false;
+      const t = (el.type || 'text').toLowerCase();
+      if (['hidden','radio','checkbox','button','submit','reset','image','file'].includes(t)) return false;
+      return !(el.value || '').trim();
+    });
+  }
+  function allGroupsAnswered() {
+    return groups.every(function (g) {
+      return g.opts.some(function (o) {
+        return o.el.tagName === 'INPUT' ? o.el.checked : (o.el.getAttribute('aria-checked') === 'true' || o.el.getAttribute('aria-pressed') === 'true');
+      });
+    });
+  }
+  function maybeAutoNext() {
+    if (!enabled) return;
+    const btn = findNextButton();
+    if (!btn) return;
+    if (hasEmptyTextInputs()) return;
+    if (groups.length && !allGroupsAnswered()) return;
+    cancelNextAuto(true);
+    let sec = 2;
+    showTip('누를 게 없어 ' + sec + '초 뒤 [다음]으로 넘어갑니다… (Esc 취소)', 1200);
+    nextTimer = setInterval(function () {
+      sec--;
+      if (sec > 0) {
+        showTip('누를 게 없어 ' + sec + '초 뒤 [다음]으로 넘어갑니다… (Esc 취소)', 1200);
+      } else {
+        cancelNextAuto(true);
+        const b = findNextButton();
+        if (b) b.click();
+      }
+    }, 1000);
+  }
   function pick(n) {
     if (!enabled) return false;
     if (!active || !document.contains(active.box)) refresh();
@@ -875,7 +925,7 @@ JS_SHORTCUT = r"""
     if (!active.multi) {
       const idx = groups.indexOf(active);
       const next = groups[idx + 1];
-      if (next) setActive(next, true); else setActive(active);
+      if (next) setActive(next, true); else { setActive(active); maybeAutoNext(); }
     } else {
       setActive(active);
     }
@@ -929,6 +979,7 @@ JS_SHORTCUT = r"""
   }
   function onKey(e) {
     if (e.isTrusted === false) return;
+    if (e.key === 'Escape') { cancelNextAuto(false); return; }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       const k = (e.key || '').toLowerCase();
       if (k === 'f') {
@@ -994,6 +1045,9 @@ JS_SHORTCUT = r"""
     enableSelection();
     updatePill();
     if (enabled) refresh();
+    if (enabled && !groups.length && !hasEmptyTextInputs() && findNextButton()) {
+      setTimeout(maybeAutoNext, 500);
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
@@ -1048,7 +1102,7 @@ def _handle_naver_login(page, profile: dict, report: dict, overwrite: bool = Fal
 def install_shortcut(page) -> int:
     """이미 열린 페이지(모든 iframe)에 키보드 보조 스크립트를 주입한다."""
     n = 0
-    for frame in page.frames:
+    for frame in getattr(page, "frames", []):
         try:
             frame.evaluate(JS_SHORTCUT)
             n += 1
@@ -1356,6 +1410,8 @@ class BrowserSession:
                 continue
             if u.scheme not in ("http", "https"):
                 continue
+            if self.shortcut:
+                install_shortcut(page)
             if not take_fill_request(page):
                 continue
             profile = self._profile_cache or {}

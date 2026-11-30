@@ -632,6 +632,7 @@ function renderRows() {
         <button class="small" data-act="refill">다시 채우기</button>
         <button class="small ghost" data-act="copy">링크</button>
         <button class="small ghost" data-act="editlink">링크 수정</button>
+        <button class="small danger" data-act="delete">삭제</button>
       </td>
     </tr>`;
   }).join("");
@@ -669,6 +670,17 @@ async function doRefill(btn) {
     if (d.filled_count) showToast(d.filled_count + "칸을 다시 채웠습니다" + (names ? " (" + names + ")" : ""), "ok");
     else showToast("지금 화면에서 채울 기본정보 칸을 찾지 못했습니다. (이미 채워졌거나 해당 없는 칸)", "warn");
     refreshActivity(); refreshState();
+  } catch (e) { showToast(e.message, "err"); }
+  finally { busy(btn, false); }
+}
+async function deleteRow(row, btn) {
+  const ok = await askConfirm("노션 행 삭제", `<b>${esc(row.title)}</b><br><br>이 이벤트를 도우미 목록과 노션 DB에서 모두 삭제(보관)합니다. 계속할까요?`, "삭제");
+  if (!ok) return;
+  busy(btn, true, "삭제 중");
+  try {
+    await api("/api/delete", { method: "POST", body: JSON.stringify({ page_id: row.id }) });
+    showToast("노션 DB에서 삭제했습니다.", "ok");
+    await loadRows(true);
   } catch (e) { showToast(e.message, "err"); }
   finally { busy(btn, false); }
 }
@@ -737,6 +749,7 @@ $("#rows").addEventListener("click", (e) => {
       return;
     }
     if (act === "editlink") { editLink(row, btn); return; }
+    if (act === "delete") { deleteRow(row, btn); return; }
     if (act === "open") { openRow(id, btn, $("#completed").checked); return; }
   }
   SELECTED = id;

@@ -522,6 +522,19 @@ class App:
         self.log(f"노션 링크 수정 · {page_id[:8]}… · {saved or '(비움)'}")
         return {"ok": True, "page_id": page_id, "url": saved}
 
+    def delete_row(self, body: dict) -> dict:
+        page_id = _clean(body.get("page_id", ""))
+        if not page_id:
+            raise ApiError("행 ID가 없습니다.")
+        client = self.notion()
+        try:
+            archived = client.archive_page(page_id)
+        except nc.NotionError as e:
+            raise ApiError(str(e), 400) from None
+        self._cache = None
+        self.log(f"노션 행 삭제 · {page_id[:8]}…")
+        return {"ok": True, "page_id": page_id, "archived": archived}
+
     # ---- 브라우저 --------------------------------------------------------
     def _profile_or_error(self) -> dict:
         profile = self.active_profile()
@@ -755,6 +768,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.app.done(body))
             elif path == "/api/link":
                 self._json(200, self.app.set_link(body))
+            elif path == "/api/delete":
+                self._json(200, self.app.delete_row(body))
             elif path == "/api/watch":
                 self._json(200, self.app.set_watch(body))
             elif path == "/api/shortcut":
