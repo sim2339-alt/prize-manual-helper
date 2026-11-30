@@ -61,7 +61,7 @@ KEY_PRIORITY = ["email", "phone", "birth", "gender", "age", "name",
 NEGATIVE_PATTERNS = {
     "name": [r"아이디", r"닉네임", r"추천인", r"검색", r"파일", r"제목", r"url"],
     "email": [r"수신", r"추천", r"보내는"],
-    "phone": [r"인증번호", r"인증코드", r"비밀번호", r"쿠폰"],
+    "phone": [r"인증번호", r"인증코드", r"비밀번호", r"쿠폰", r"아이디또는전화번호", r"아이디/전화번호"],
     "region": [r"관심", r"선호", r"희망", r"방문", r"출발", r"도착", r"배송", r"희망지역"],
     "address": [r"이메일", r"메일", r"웹", r"url", r"링크", r"배송", r"관심", r"선호"],
     "age": [r"권장", r"연령별"],
@@ -561,6 +561,13 @@ def fill_page(page, profile: dict, overwrite: bool = False) -> dict:
     except Exception:
         pass
     try:
+        host = (urllib.parse.urlparse(report["url"] or "").hostname or "").lower()
+    except Exception:
+        host = ""
+    if host == "nid.naver.com" or host.endswith(".nid.naver.com"):
+        _handle_naver_login(page, profile, report, overwrite=overwrite)
+        return report
+    try:
         frames = list(page.frames)
     except Exception:
         frames = []
@@ -970,7 +977,21 @@ JS_SHORTCUT = r"""
     if (!enabled) return;
     if (e.target && e.target.closest && e.target.closest(SEL)) setTimeout(refresh, 60);
   }, true);
+  function enableSelection() {
+    try {
+      if (!document.getElementById('pmh-unlock-select')) {
+        const st = document.createElement('style');
+        st.id = 'pmh-unlock-select';
+        st.textContent = 'html,body,body *{ -webkit-user-select:text !important; -moz-user-select:text !important; user-select:text !important; }';
+        (document.head || document.documentElement).appendChild(st);
+      }
+    } catch (e) {}
+  }
+  ['selectstart', 'copy', 'contextmenu', 'dragstart'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.stopPropagation(); }, true);
+  });
   function start() {
+    enableSelection();
     updatePill();
     if (enabled) refresh();
   }

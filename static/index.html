@@ -235,6 +235,12 @@
         <button class="chip" data-filter="plat:외부폼">🌐 외부폼</button>
       </div>
       <label class="switch"><input type="checkbox" id="completed"> 완료 포함</label>
+      <select id="sortOrder" style="width:auto;min-width:130px;padding:6px 9px;font-size:12px">
+        <option value="deadline_asc">마감일 임박순</option>
+        <option value="created_desc">등록일 최신순</option>
+        <option value="created_asc">등록일 오래된순</option>
+        <option value="deadline_desc">마감일 여유순</option>
+      </select>
       <span class="count" id="count">–</span>
       <button class="primary" id="btnRefresh">↻ 새로고침</button>
     </div>
@@ -243,11 +249,12 @@
         <thead><tr>
           <th class="c-done">완료</th>
           <th class="c-day">마감</th>
+          <th class="c-day">등록일</th>
           <th>이벤트 · 메커니즘</th>
           <th class="c-act">작업</th>
         </tr></thead>
         <tbody id="rows">
-          <tr><td colspan="4"><div class="empty"><b>노션을 연결하면 이벤트 목록이 여기에 나옵니다.</b>위에서 토큰을 저장해 주세요.</div></td></tr>
+          <tr><td colspan="5"><div class="empty"><b>노션을 연결하면 이벤트 목록이 여기에 나옵니다.</b>위에서 토큰을 저장해 주세요.</div></td></tr>
         </tbody>
       </table>
     </div>
@@ -571,7 +578,7 @@ function ddayClass(r) {
 function hostOf(u) { try { return new URL(u).host; } catch (e) { return ""; } }
 function filtered() {
   const q = Q.trim().toLowerCase();
-  return ROWS.filter((r) => {
+  const list = ROWS.filter((r) => {
     if (r.dday != null && r.dday < -1) return false;
     if (FILTER === "pending" && r.checked_self) return false;
     if (FILTER === "done" && !r.checked_self) return false;
@@ -581,12 +588,20 @@ function filtered() {
     if (FILTER === "login" && !(r.tags || []).includes("로그인")) return false;
     if (FILTER.startsWith("plat:")) {
       const target = FILTER.slice(5);
-      const list = (r.platforms && r.platforms.length) ? r.platforms : [r.platform || "외부폼"];
-      if (!list.includes(target)) return false;
+      const plist = (r.platforms && r.platforms.length) ? r.platforms : [r.platform || "외부폼"];
+      if (!plist.includes(target)) return false;
     }
     if (q && !((r.title || "") + " " + (r.mechanism || "") + " " + ((r.platforms || []).join(" ") || r.platform || "")).toLowerCase().includes(q)) return false;
     return true;
   });
+  const mode = ($("#sortOrder") || {}).value || "deadline_asc";
+  list.sort((a, b) => {
+    if (mode === "created_desc") return (b.created_at || "").localeCompare(a.created_at || "") || (a.title || "").localeCompare(b.title || "");
+    if (mode === "created_asc") return (a.created_at || "9999").localeCompare(b.created_at || "9999") || (a.title || "").localeCompare(b.title || "");
+    if (mode === "deadline_desc") return (b.deadline || "0000").localeCompare(a.deadline || "0000") || (a.title || "").localeCompare(b.title || "");
+    return (a.deadline || "9999-99-99").localeCompare(b.deadline || "9999-99-99") || (a.title || "").localeCompare(b.title || "");
+  });
+  return list;
 }
 function renderRows() {
   const tbody = $("#rows");
@@ -594,7 +609,7 @@ function renderRows() {
   const doneCount = rows.filter((r) => r.checked_self).length;
   $("#count").textContent = `${rows.length}건 (완료 ${doneCount}) / 전체 ${ROWS.length}`;
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="4"><div class="empty"><b>조건에 맞는 이벤트가 없습니다.</b>검색어·필터를 바꾸거나 [완료 포함]을 켜 보세요.</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5"><div class="empty"><b>조건에 맞는 이벤트가 없습니다.</b>검색어·필터를 바꾸거나 [완료 포함]을 켜 보세요.</div></td></tr>';
     return;
   }
   tbody.innerHTML = rows.map((r) => {
@@ -606,6 +621,7 @@ function renderRows() {
     return `<tr data-id="${esc(r.id)}" class="${done ? "done" : ""}${SELECTED === r.id ? " sel" : ""}">
       <td class="c-done"><button class="checkbtn ${done ? "on" : ""}" data-act="toggle" title="${done ? "완료 체크 해제" : "노션 완료 체크"}">${done ? "✓" : "○"}</button></td>
       <td class="c-day"><span class="dday ${ddayClass(r)}">${esc(r.dday_label)}</span><div class="date">${esc(r.deadline || "마감일 없음")}</div></td>
+      <td class="c-day"><div class="date" style="margin-top:4px;font-weight:700;color:var(--ink)">${esc(r.created_at || "-")}</div></td>
       <td>
         <div class="title">${esc(r.title)}</div>
         <div class="meta" title="${esc(r.mechanism || "")}">${esc(r.summary || "메커니즘 설명이 없습니다.")}</div>
@@ -660,7 +676,8 @@ async function editLink(row, btn) {
   const cur = row.link || row.best_url || "";
   const next = window.prompt("새 참여 링크를 입력해 주세요 (비우면 링크 삭제):", cur);
   if (next === null) return;
-  const trimmed = next.trim();
+  let trimmed = next.trim();
+  if (trimmed && !/^https?:\/\//i.test(trimmed)) trimmed = "https://" + trimmed;
   if (trimmed === cur.trim()) return;
   busy(btn, true, "저장 중");
   try {
@@ -781,6 +798,7 @@ $("#shortcut").addEventListener("change", async (e) => {
   catch (err) { showToast(err.message, "err"); }
 });
 $("#completed").addEventListener("change", () => loadRows(true));
+$("#sortOrder").addEventListener("change", () => renderRows());
 $("#search").addEventListener("input", (e) => { Q = e.target.value; renderRows(); });
 $("#chips").addEventListener("click", (e) => {
   const chip = e.target.closest(".chip"); if (!chip) return;

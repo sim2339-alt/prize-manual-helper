@@ -555,6 +555,7 @@ class App:
         if existing is not None and getattr(existing, "_thread", None) and existing._thread.is_alive():
             existing.close()
             self._browser = None
+            time.sleep(0.2)
         browser = self.browser()
         result = browser.open_and_fill(url, profile, overwrite=bool(body.get("overwrite")))
         if not result.get("ok"):

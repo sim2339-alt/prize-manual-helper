@@ -147,10 +147,8 @@ def dday_info(deadline: str | None, today: _dt.date | None = None) -> tuple[int 
         return None, "마감일 확인 필요"
     today = today or _dt.date.today()
     days = (d - today).days
-    if days == -1:
-        return days, "D+1"
-    if days < -1:
-        return days, "마감 지남"
+    if days < 0:
+        return days, f"D+{-days}"
     if days == 0:
         return days, "D-DAY"
     return days, f"D-{days}"
@@ -319,9 +317,10 @@ def parse_row(page: dict, column: str = DEFAULT_COLUMN, today: _dt.date | None =
             checked[name] = bool(p.get("checkbox"))
 
     urls = extract_urls(mechanism)
-    best = pick_best_url(mechanism, link) or link or None
+    best = clean_url(link) if (link and "cafe.naver.com" not in link.lower()) else (pick_best_url(mechanism, link) or link or None)
     platforms = detect_platforms(urls, link, title, mechanism)
     platform = platforms[0]
+    created_at = prop_date(page, FOUND_AT_PROP) or (page.get("created_time") or "")[:10] or None
     return {
         "id": page.get("id"),
         "title": title or "(제목 없음)",
@@ -332,6 +331,7 @@ def parse_row(page: dict, column: str = DEFAULT_COLUMN, today: _dt.date | None =
         "dday": days,
         "dday_label": label,
         "found_at": prop_date(page, FOUND_AT_PROP),
+        "created_at": created_at,
         "found_by": prop_text(page, FOUND_BY_PROP),
         "tags": build_tags(title, mechanism),
         "platform": platform,

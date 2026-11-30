@@ -97,7 +97,7 @@ class TestNotionParsing(unittest.TestCase):
         self.assertEqual(nc.dday_info("2026-11-30", today), (0, "D-DAY"))
         self.assertEqual(nc.dday_info("2026-12-03", today), (3, "D-3"))
         self.assertEqual(nc.dday_info("2026-11-29", today)[1], "D+1")
-        self.assertEqual(nc.dday_info("2026-11-28", today)[1], "마감 지남")
+        self.assertEqual(nc.dday_info("2026-11-28", today)[1], "D+2")
         self.assertEqual(nc.dday_info(None)[1], "마감일 없음")
 
     def test_checked_map(self):
