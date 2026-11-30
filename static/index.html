@@ -572,6 +572,7 @@ function hostOf(u) { try { return new URL(u).host; } catch (e) { return ""; } }
 function filtered() {
   const q = Q.trim().toLowerCase();
   return ROWS.filter((r) => {
+    if (r.dday != null && r.dday < -1) return false;
     if (FILTER === "pending" && r.checked_self) return false;
     if (FILTER === "done" && !r.checked_self) return false;
     if (FILTER === "urgent" && !(r.dday != null && r.dday >= 0 && r.dday <= 3)) return false;
@@ -614,6 +615,7 @@ function renderRows() {
         <button class="primary small" data-act="open">열기</button>
         <button class="small" data-act="refill">다시 채우기</button>
         <button class="small ghost" data-act="copy">링크</button>
+        <button class="small ghost" data-act="editlink">링크 수정</button>
       </td>
     </tr>`;
   }).join("");
@@ -651,6 +653,20 @@ async function doRefill(btn) {
     if (d.filled_count) showToast(d.filled_count + "칸을 다시 채웠습니다" + (names ? " (" + names + ")" : ""), "ok");
     else showToast("지금 화면에서 채울 기본정보 칸을 찾지 못했습니다. (이미 채워졌거나 해당 없는 칸)", "warn");
     refreshActivity(); refreshState();
+  } catch (e) { showToast(e.message, "err"); }
+  finally { busy(btn, false); }
+}
+async function editLink(row, btn) {
+  const cur = row.link || row.best_url || "";
+  const next = window.prompt("새 참여 링크를 입력해 주세요 (비우면 링크 삭제):", cur);
+  if (next === null) return;
+  const trimmed = next.trim();
+  if (trimmed === cur.trim()) return;
+  busy(btn, true, "저장 중");
+  try {
+    await api("/api/link", { method: "POST", body: JSON.stringify({ page_id: row.id, url: trimmed }) });
+    showToast("노션 링크를 수정했습니다.", "ok");
+    await loadRows(true);
   } catch (e) { showToast(e.message, "err"); }
   finally { busy(btn, false); }
 }
@@ -703,6 +719,7 @@ $("#rows").addEventListener("click", (e) => {
         () => showToast("복사하지 못했습니다.", "err"));
       return;
     }
+    if (act === "editlink") { editLink(row, btn); return; }
     if (act === "open") { openRow(id, btn, $("#completed").checked); return; }
   }
   SELECTED = id;

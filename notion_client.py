@@ -147,7 +147,9 @@ def dday_info(deadline: str | None, today: _dt.date | None = None) -> tuple[int 
         return None, "마감일 확인 필요"
     today = today or _dt.date.today()
     days = (d - today).days
-    if days < 0:
+    if days == -1:
+        return days, "D+1"
+    if days < -1:
         return days, "마감 지남"
     if days == 0:
         return days, "D-DAY"
@@ -515,6 +517,19 @@ class NotionClient:
         if actual != bool(value):
             raise NotionError("노션에 체크 상태가 반영되지 않았습니다. 잠시 뒤 다시 시도해 주세요.")
         return actual
+
+    def set_link(self, page_id: str, url: str) -> str:
+        if not page_id:
+            raise NotionError("행 ID가 없습니다.")
+        clean = clean_url(url)
+        if clean:
+            p = urllib.parse.urlparse(clean)
+            if p.scheme not in ("http", "https") or not p.netloc:
+                raise NotionError("http:// 또는 https:// 로 시작하는 올바른 주소를 입력해 주세요.")
+        res = self._request("PATCH", f"pages/{page_id}",
+                            {"properties": {LINK_PROP: {"url": clean or None}}})
+        prop = (res.get("properties") or {}).get(LINK_PROP) or {}
+        return prop.get("url") or ""
 
     def verify(self) -> dict:
         """연결 확인: DB 제목과 담당자 열 목록을 돌려준다."""

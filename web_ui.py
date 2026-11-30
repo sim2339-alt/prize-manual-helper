@@ -508,6 +508,20 @@ class App:
                  + f" · {self.active_profile().get('label', '')} · {page_id[:8]}…")
         return {"ok": True, "checked": actual, "page_id": page_id, "column": column}
 
+    def set_link(self, body: dict) -> dict:
+        page_id = _clean(body.get("page_id", ""))
+        url = _clean(body.get("url", ""))
+        if not page_id:
+            raise ApiError("행 ID가 없습니다.")
+        client = self.notion()
+        try:
+            saved = client.set_link(page_id, url)
+        except nc.NotionError as e:
+            raise ApiError(str(e), 400) from None
+        self._cache = None
+        self.log(f"노션 링크 수정 · {page_id[:8]}… · {saved or '(비움)'}")
+        return {"ok": True, "page_id": page_id, "url": saved}
+
     # ---- 브라우저 --------------------------------------------------------
     def _profile_or_error(self) -> dict:
         profile = self.active_profile()
@@ -537,6 +551,10 @@ class App:
         except ValueError as e:
             raise ApiError(str(e), 400) from None
         profile = self.active_profile()
+        existing = self.browser(create=False)
+        if existing is not None and getattr(existing, "_thread", None) and existing._thread.is_alive():
+            existing.close()
+            self._browser = None
         browser = self.browser()
         result = browser.open_and_fill(url, profile, overwrite=bool(body.get("overwrite")))
         if not result.get("ok"):
@@ -734,6 +752,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.app.refill(body))
             elif path == "/api/done":
                 self._json(200, self.app.done(body))
+            elif path == "/api/link":
+                self._json(200, self.app.set_link(body))
             elif path == "/api/watch":
                 self._json(200, self.app.set_watch(body))
             elif path == "/api/shortcut":
