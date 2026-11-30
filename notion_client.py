@@ -174,6 +174,31 @@ def clean_url(url: str) -> str:
     return (url or "").strip().rstrip(_URL_TAIL)
 
 
+def detect_platform(url: str = "", title: str = "", mechanism: str = "") -> str:
+    """참여 링크·제목을 바탕으로 플랫폼을 구분한다."""
+    u = (url or "").lower()
+    if any(h in u for h in ("form.naver.com", "naver.me", "cafe.naver.com", "blog.naver.com", "naver.com")):
+        return "네이버"
+    if any(h in u for h in ("instagram.com", "instagr.am")):
+        return "인스타"
+    if any(h in u for h in ("kakao.com", "pf.kakao.com", "open.kakao.com", "kakaocorp")):
+        return "카카오톡"
+    if any(h in u for h in ("docs.google.com/forms", "forms.gle")):
+        return "구글폼"
+    if u.startswith("http"):
+        return "외부폼"
+    text = f"{title or ''}\n{mechanism or ''}"
+    if "네이버폼" in text or "네이버 폼" in text or "카페" in text:
+        return "네이버"
+    if "인스타" in text:
+        return "인스타"
+    if "카카오" in text:
+        return "카카오톡"
+    if "구글폼" in text or "구글 폼" in text:
+        return "구글폼"
+    return "외부폼"
+
+
 def extract_urls(text: str) -> list[str]:
     """글 안의 http(s) URL을 등장 순서대로, 중복 없이 돌려준다."""
     out: list[str] = []
@@ -245,6 +270,7 @@ def parse_row(page: dict, column: str = DEFAULT_COLUMN, today: _dt.date | None =
 
     urls = extract_urls(mechanism)
     best = pick_best_url(mechanism, link) or link or None
+    platform = detect_platform(best or link or "", title, mechanism)
     return {
         "id": page.get("id"),
         "title": title or "(제목 없음)",
@@ -257,6 +283,7 @@ def parse_row(page: dict, column: str = DEFAULT_COLUMN, today: _dt.date | None =
         "found_at": prop_date(page, FOUND_AT_PROP),
         "found_by": prop_text(page, FOUND_BY_PROP),
         "tags": build_tags(title, mechanism),
+        "platform": platform,
         "urls": urls,
         "best_url": best,
         "checked": checked,

@@ -109,6 +109,12 @@
   .tag.로그인{background:var(--brand-soft);color:var(--brand)}
   .tag.설문{background:var(--ok-soft);color:var(--ok)}
   .tag.댓글{background:var(--warn-soft);color:var(--warn)}
+  .plat{font-size:10px;font-weight:800;padding:1px 6px;border-radius:5px;border:1px solid transparent}
+  .plat.네이버{background:#e7f9ee;color:#038a3d;border-color:#b8eccd}
+  .plat.인스타{background:#fdf0f6;color:#c0266e;border-color:#f6c8de}
+  .plat.카카오톡{background:#fef9db;color:#8a6d00;border-color:#f3e28a}
+  .plat.구글폼{background:#f3eefe;color:#673ab7;border-color:#d8c8fa}
+  .plat.외부폼{background:#f0f2f6;color:#475569;border-color:#d6dce6}
   .tag.인증{background:#eef2f7;color:#42526b}
   .empty{padding:42px 20px;text-align:center;color:var(--muted)}
   .empty b{display:block;color:var(--ink);margin-bottom:6px}
@@ -222,6 +228,11 @@
         <button class="chip" data-filter="ai">⛔ AI금지</button>
         <button class="chip" data-filter="hold">⏸ 보류</button>
         <button class="chip" data-filter="login">🔐 로그인</button>
+        <button class="chip" data-filter="plat:네이버">🟢 네이버</button>
+        <button class="chip" data-filter="plat:인스타">📸 인스타</button>
+        <button class="chip" data-filter="plat:카카오톡">💬 카카오톡</button>
+        <button class="chip" data-filter="plat:구글폼">🟣 구글폼</button>
+        <button class="chip" data-filter="plat:외부폼">🌐 외부폼</button>
       </div>
       <label class="switch"><input type="checkbox" id="completed"> 완료 포함</label>
       <span class="count" id="count">–</span>
@@ -283,6 +294,8 @@
       <div class="full"><label class="field" for="p_address">상세 주소 (선택)</label><input type="text" id="p_address" placeholder="도로명 주소가 필요한 설문에서만 채웁니다"></div>
       <div><label class="field" for="p_job">직업 (선택)</label><input type="text" id="p_job" placeholder="교사"></div>
       <div><label class="field" for="p_org">소속 (선택)</label><input type="text" id="p_org" placeholder="○○초등학교"></div>
+      <div><label class="field" for="p_naver_id">네이버 아이디 (선택)</label><input type="text" id="p_naver_id" placeholder="네이버 로그인 자동 입력용" autocomplete="off"></div>
+      <div><label class="field" for="p_naver_pw">네이버 비밀번호 (선택)</label><input type="password" id="p_naver_pw" placeholder="로컬 profiles.json 에만 저장" autocomplete="off"></div>
     </div>
     <footer>
       <button class="ghost" id="btnProfileCancel">취소</button>
@@ -307,7 +320,7 @@
 
 <script>
 const TOKEN = "__PMH_TOKEN__";
-const FIELDS = ["name","phone","email","birth","age","age_group","gender","region","district","address","job","org"];
+const FIELDS = ["name","phone","email","birth","age","age_group","gender","region","district","address","job","org","naver_id","naver_pw"];
 let STATE = null, PROFILES = [], ACTIVE = "", ROWS = [], FILTER = "all", Q = "", SELECTED = null;
 const $ = (s) => document.querySelector(s);
 
@@ -565,7 +578,8 @@ function filtered() {
     if (FILTER === "ai" && !(r.tags || []).includes("AI금지")) return false;
     if (FILTER === "hold" && !(r.tags || []).includes("보류")) return false;
     if (FILTER === "login" && !(r.tags || []).includes("로그인")) return false;
-    if (q && !((r.title || "") + " " + (r.mechanism || "")).toLowerCase().includes(q)) return false;
+    if (FILTER.startsWith("plat:") && (r.platform || "외부폼") !== FILTER.slice(5)) return false;
+    if (q && !((r.title || "") + " " + (r.mechanism || "") + " " + (r.platform || "")).toLowerCase().includes(q)) return false;
     return true;
   });
 }
@@ -579,6 +593,8 @@ function renderRows() {
     return;
   }
   tbody.innerHTML = rows.map((r) => {
+    const plat = r.platform || "외부폼";
+    const platBadge = `<span class="plat ${esc(plat)}">${esc(plat)}</span>`;
     const tags = (r.tags || []).map((t) => `<span class="tag ${esc(t)}">${esc(t)}</span>`).join("");
     const host = hostOf(r.best_url || r.link || "");
     const done = !!r.checked_self;
@@ -588,7 +604,7 @@ function renderRows() {
       <td>
         <div class="title">${esc(r.title)}</div>
         <div class="meta" title="${esc(r.mechanism || "")}">${esc(r.summary || "메커니즘 설명이 없습니다.")}</div>
-        <div class="sub">${tags}${host ? `<span class="host" title="${esc(r.best_url || r.link || "")}">${esc(host)}</span>` : ""}</div>
+        <div class="sub">${platBadge}${tags}${host ? `<span class="host" title="${esc(r.best_url || r.link || "")}">${esc(host)}</span>` : ""}</div>
       </td>
       <td class="c-act">
         <button class="primary small" data-act="open">열기</button>

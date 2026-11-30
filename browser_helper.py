@@ -501,12 +501,21 @@ JS_COLLECT = r"""
       }
     }
     if (!label) {
-      const par = el.parentElement;
-      if (par) {
-        const clone = par.cloneNode(true);
-        clone.querySelectorAll('input,textarea,select,button,script,style,option').forEach(n => n.remove());
-        const t = norm(clone.innerText);
-        if (t && t.length <= 60) label = t;
+      let cur = el.parentElement, up = 0;
+      while (cur && cur !== document.body && up < 5 && !label) {
+        const inputs = cur.querySelectorAll('input,textarea,select').length;
+        if (inputs <= 3) {
+          const hd = cur.querySelector('h1,h2,h3,h4,[role=heading],strong,legend,.title,.question_title,[class*=title],[class*=Title]');
+          if (hd) {
+            const t = norm(hd.innerText);
+            if (t && t.length <= 120) { label = t; break; }
+          }
+          const clone = cur.cloneNode(true);
+          clone.querySelectorAll('input,textarea,select,button,script,style,option').forEach(n => n.remove());
+          const t = norm(clone.innerText);
+          if (t && t.length <= 100) { label = t; break; }
+        }
+        cur = cur.parentElement; up++;
       }
     }
     if (!label) {
@@ -583,6 +592,7 @@ def fill_page(page, profile: dict, overwrite: bool = False) -> dict:
                 report["errors"].append(f"{p.get('label') or p.get('key')} 칸 입력 실패: {type(e).__name__}")
     report["filled_count"] = len(report["filled"])
     report["skipped_count"] = len(report["skipped"])
+    _handle_naver_login(page, profile, report, overwrite=overwrite)
     return report
 
 
@@ -611,10 +621,12 @@ JS_SHORTCUT = r"""
   let badges = [];
   let tipEl = null;
   let gid = 0;
-  const SEL = 'input[type=radio],input[type=checkbox],[role=radio],[role=checkbox],[role=option]';
+  const SEL = 'input[type=radio],input[type=checkbox],[role=radio],[role=checkbox],[role=option],button[aria-pressed],button[aria-checked]';
   const SUBMIT_WORDS = /(제출|완료|다음|이전|신청|보내기|저장|로그인|회원가입|닫기|취소|확인)/;
   const CONSENT_WORDS = /(개인정보|약관|동의|수집|이용|제공|위탁)/;
   const CONSENT_NO = /(거부|동의하지|미동의|아니오|아니요|선택\s*안\s*함|마케팅|광고성|정보수신)/;
+  const OPT_NON_CONSENT = /(비동의|동의\s*하지\s*않|동의\s*안\s*함|미동의|거부|거절|반대|disagree|do\s*not\s*agree)/i;
+  const OPT_CONSENT = /(동의|agree)/i;
 
   function isTyping(el) {
     if (!el) return false;
@@ -721,6 +733,15 @@ JS_SHORTCUT = r"""
         return (o.el.tagName === 'INPUT' && o.el.type === 'checkbox') ||
                (o.el.getAttribute && o.el.getAttribute('role') === 'checkbox');
       });
+      const hasConsent = g.opts.some(function (o) { return OPT_CONSENT.test(o.text) && !OPT_NON_CONSENT.test(o.text); });
+      const hasNonConsent = g.opts.some(function (o) { return OPT_NON_CONSENT.test(o.text); });
+      if (hasConsent && hasNonConsent) {
+        g.opts.sort(function (a, b) {
+          const ra = OPT_NON_CONSENT.test(a.text) ? 1 : (OPT_CONSENT.test(a.text) ? 0 : 2);
+          const rb = OPT_NON_CONSENT.test(b.text) ? 1 : (OPT_CONSENT.test(b.text) ? 0 : 2);
+          return ra - rb;
+        });
+      }
       g.top = Math.min.apply(null, g.opts.map(function (o) {
         try { return o.el.getBoundingClientRect().top; } catch (e) { return 1e9; }
       }));
@@ -866,6 +887,7 @@ JS_SHORTCUT = r"""
   }
   function checkConsents() {
     let n = 0;
+    const seenBox = new Set();
     document.querySelectorAll('input[type=checkbox],[role=checkbox]').forEach(function (cb) {
       if (cb.disabled || !visible(cb)) return;
       const done = cb.tagName === 'INPUT' ? cb.checked : cb.getAttribute('aria-checked') === 'true';
@@ -873,6 +895,27 @@ JS_SHORTCUT = r"""
       const t = (textOf(cb) + ' ' + (cb.getAttribute('aria-label') || '')).replace(/\s+/g, ' ');
       if (!CONSENT_WORDS.test(t) || CONSENT_NO.test(t)) return;
       clickOption({ el: cb });
+      seenBox.add(cb.closest('section,fieldset,form,[role=listitem],div') || cb);
+      n++;
+    });
+    // 네이버폼 등 라디오/커스텀 버튼형 "동의합니다" 처리
+    document.querySelectorAll('input[type=radio],[role=radio],button,[role=button]').forEach(function (el) {
+      if (el.disabled || !visible(el)) return;
+      if (el.closest && el.closest('[data-pmh-badge],[data-pmh-pill]')) return;
+      const t = (textOf(el) || el.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 30) return;
+      if (!/^(?:✓\s*)?(동의합니다|동의함|동의)$/.test(t)) return;
+      if (CONSENT_NO.test(t)) return;
+      const done = el.tagName === 'INPUT' ? el.checked
+        : (el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-pressed') === 'true'
+           || /\b(checked|selected|active|is_selected|on)\b/i.test(el.className || ''));
+      if (done) return;
+      const card = el.closest('[role=listitem],fieldset,section,form,div[class]') || el.parentElement;
+      const cardText = card ? (card.innerText || '').slice(0, 300) : '';
+      if (cardText && /(마케팅|광고성|정보수신)/.test(cardText) && !/(개인정보|수집|제공|이용|위탁)/.test(cardText)) return;
+      if (card && seenBox.has(card)) return;
+      if (card) seenBox.add(card);
+      clickOption({ el: el });
       n++;
     });
     return n;
@@ -935,6 +978,50 @@ JS_SHORTCUT = r"""
   else start();
 })();
 """
+
+
+def _handle_naver_login(page, profile: dict, report: dict, overwrite: bool = False) -> None:
+    """네이버 로그인 화면(nid.naver.com)에서만 IP 보안 체크 해제 및 저장된 네이버 ID/PW를 채운다."""
+    try:
+        u = urllib.parse.urlparse(getattr(page, "url", "") or "")
+        host = (u.hostname or "").lower()
+    except Exception:
+        return
+    if not (host == "nid.naver.com" or host.endswith(".nid.naver.com")):
+        return
+    try:
+        ip_off = page.evaluate("""() => {
+            const cb = document.querySelector('input#ip_on, input[name="ip_on"], input[id*="ip_on"]');
+            if (cb && cb.checked) {
+                const lbl = document.querySelector('label[for="' + cb.id + '"]') || cb;
+                lbl.click();
+                return true;
+            }
+            return false;
+        }""")
+        if ip_off:
+            report.setdefault("notes", []).append("네이버 IP 보안 체크 해제")
+    except Exception:
+        pass
+    nid = (profile.get("naver_id") or "").strip()
+    npw = (profile.get("naver_pw") or "").strip()
+    if nid:
+        try:
+            loc = page.locator('input#id, input[name="id"]').first
+            if loc.count() and (overwrite or not (loc.input_value(timeout=1000) or "").strip()):
+                loc.fill(nid, timeout=2000)
+                report["filled"].append({"key": "naver_id", "label": "네이버 아이디", "method": "fill", "value": mask_value("name", nid)})
+        except Exception:
+            pass
+    if npw:
+        try:
+            loc = page.locator('input#pw, input[name="pw"]').first
+            if loc.count() and (overwrite or not (loc.input_value(timeout=1000) or "").strip()):
+                loc.fill(npw, timeout=2000)
+                report["filled"].append({"key": "naver_pw", "label": "네이버 비밀번호", "method": "fill", "value": "****"})
+        except Exception:
+            pass
+    report["filled_count"] = len(report["filled"])
 
 
 def install_shortcut(page) -> int:

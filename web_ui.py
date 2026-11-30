@@ -30,7 +30,8 @@ INDEX_PATH = BASE_DIR / "static" / "index.html"
 VERSION = "1.1.0"
 
 PROFILE_FIELDS = ("name", "phone", "email", "birth", "age", "age_group",
-                  "gender", "region", "district", "address", "job", "org")
+                  "gender", "region", "district", "address", "job", "org",
+                  "naver_id", "naver_pw")
 
 
 class ApiError(Exception):
@@ -63,7 +64,11 @@ def validate_profile(data: dict) -> dict:
         raise ApiError("기본정보 형식이 올바르지 않습니다.")
     out = {}
     for key in PROFILE_FIELDS:
-        out[key] = _clean(data.get(key, ""))
+        if key == "naver_pw":
+            v = data.get(key, "")
+            out[key] = "" if v is None else str(v).replace("\r", "").replace("\n", "")[:200]
+        else:
+            out[key] = _clean(data.get(key, ""))
     phone = out["phone"]
     if phone:
         digits = re.sub(r"\D", "", phone)
