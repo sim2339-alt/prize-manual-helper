@@ -1,0 +1,17 @@
+# ===== 민감 정보: 절대 커밋/공유 금지 =====
+notion_secret.json
+profile.json
+profiles.json
+browser_profile/
+.chrome_profile/
+logs/
+
+# ===== 실행/개발 부산물 =====
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
+*.log
+.pmh_ready
