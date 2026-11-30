@@ -525,17 +525,40 @@ class NotionClient:
         return bool(res.get("archived", True))
 
     def set_link(self, page_id: str, url: str) -> str:
+        res = self.update_row(page_id, link=url)
+        return res.get("link") or ""
+
+    def update_row(self, page_id: str, *, link: Optional[str] = None,
+                   deadline: Optional[str] = None, mechanism: Optional[str] = None) -> dict:
         if not page_id:
             raise NotionError("행 ID가 없습니다.")
-        clean = clean_url(url)
-        if clean:
-            p = urllib.parse.urlparse(clean)
-            if p.scheme not in ("http", "https") or not p.netloc:
-                raise NotionError("http:// 또는 https:// 로 시작하는 올바른 주소를 입력해 주세요.")
-        res = self._request("PATCH", f"pages/{page_id}",
-                            {"properties": {LINK_PROP: {"url": clean or None}}})
-        prop = (res.get("properties") or {}).get(LINK_PROP) or {}
-        return prop.get("url") or ""
+        props: dict[str, Any] = {}
+        if link is not None:
+            clean = clean_url(link)
+            if clean:
+                p = urllib.parse.urlparse(clean)
+                if p.scheme not in ("http", "https") or not p.netloc:
+                    raise NotionError("http:// 또는 https:// 로 시작하는 올바른 주소를 입력해 주세요.")
+            props[LINK_PROP] = {"url": clean or None}
+        if deadline is not None:
+            d = (deadline or "").strip()
+            if d and not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+                raise NotionError("마감일은 YYYY-MM-DD 형식(예: 2026-12-05)으로 입력해 주세요.")
+            props[self.deadline_prop] = {"date": {"start": d} if d else None}
+        if mechanism is not None:
+            m = (mechanism or "").strip()
+            if self.mode == "simple":
+                props[self.memo_prop] = {"rich_text": [{"text": {"content": m[:1900]}}] if m else []}
+            else:
+                props[MECH_PROP] = {"rich_text": [{"text": {"content": m[:1900]}}] if m else []}
+        if not props:
+            raise NotionError("수정할 내용이 없습니다.")
+        res = self._request("PATCH", f"pages/{page_id}", {"properties": props})
+        p = res.get("properties") or {}
+        return {
+            "link": ((p.get(LINK_PROP) or {}).get("url") or ""),
+            "deadline": (((p.get(self.deadline_prop) or {}).get("date") or {}).get("start") or ""),
+        }
 
     def verify(self) -> dict:
         """연결 확인: DB 제목과 담당자 열 목록을 돌려준다."""

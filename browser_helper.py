@@ -693,7 +693,8 @@ JS_SHORTCUT = r"""
       if (el.closest && el.closest('[data-pmh-badge],[data-pmh-pill]')) return;
       if (el.tagName === 'INPUT' && !['radio', 'checkbox'].includes((el.type || '').toLowerCase())) return;
       if (el.disabled) return;
-      if (!visible(el)) return;
+      const lbl = labelOf(el);
+      if (!visible(el) && !(lbl && visible(lbl))) return;
       const t = textOf(el);
       if (SUBMIT_WORDS.test(t)) return;
       found.push({ el: el, text: t });

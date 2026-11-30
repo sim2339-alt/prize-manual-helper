@@ -522,6 +522,24 @@ class App:
         self.log(f"노션 링크 수정 · {page_id[:8]}… · {saved or '(비움)'}")
         return {"ok": True, "page_id": page_id, "url": saved}
 
+    def edit_row(self, body: dict) -> dict:
+        page_id = _clean(body.get("page_id", ""))
+        if not page_id:
+            raise ApiError("행 ID가 없습니다.")
+        client = self.notion()
+        try:
+            saved = client.update_row(
+                page_id,
+                link=body.get("link") if "link" in body else None,
+                deadline=body.get("deadline") if "deadline" in body else None,
+                mechanism=body.get("mechanism") if "mechanism" in body else None,
+            )
+        except nc.NotionError as e:
+            raise ApiError(str(e), 400) from None
+        self._cache = None
+        self.log(f"노션 행 수정 · {page_id[:8]}…")
+        return {"ok": True, "page_id": page_id, **saved}
+
     def delete_row(self, body: dict) -> dict:
         page_id = _clean(body.get("page_id", ""))
         if not page_id:
@@ -768,6 +786,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.app.done(body))
             elif path == "/api/link":
                 self._json(200, self.app.set_link(body))
+            elif path == "/api/edit":
+                self._json(200, self.app.edit_row(body))
             elif path == "/api/delete":
                 self._json(200, self.app.delete_row(body))
             elif path == "/api/watch":
